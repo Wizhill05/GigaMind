@@ -1,0 +1,1 @@
+{"root":["./src/App.tsx","./src/api.ts","./src/main.tsx","./src/markdown.ts","./src/ui.tsx","./src/views/ChatReader.tsx","./src/views/Chats.tsx","./src/views/Connections.tsx","./src/views/Login.tsx","./src/views/Memories.tsx","./src/views/Search.tsx","./src/views/Vault.tsx","./vite.config.ts"],"version":"5.8.3"}

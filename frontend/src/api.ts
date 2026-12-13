@@ -1,419 +1,230 @@
-import { z } from "zod";
-import { Memory, MemoryAttachment, ProfileRule, Conversation, Stats } from './types';
-
-const API_KEY_KEY = 'gigamind_master_key';
-
-export function getApiKey(): string {
-  return localStorage.getItem(API_KEY_KEY) || '';
-}
-
-export function setApiKey(key: string): void {
-  if (key) {
-    localStorage.setItem(API_KEY_KEY, key);
-  } else {
-    localStorage.removeItem(API_KEY_KEY);
-  }
-}
-
-function getHeaders(): HeadersInit {
-  const key = getApiKey();
-  return {
-    'Authorization': `Bearer ${key}`,
-    'Content-Type': 'application/json',
-  };
-}
-
 export class ApiError extends Error {
-  constructor(public status: number, message: string) { super(message); this.name = 'ApiError'; }
-}
-
-async function checkedFetch(input: string, init: RequestInit): Promise<Response> {
-  let response: Response;
-  try { response = await fetch(input, init); }
-  catch (error) { if (typeof error === 'object' && error !== null && 'name' in error && error.name === 'AbortError') throw error; throw new ApiError(0, error instanceof Error ? `Network error: ${error.message}` : 'Network error'); }
-  if (!response.ok) {
-    const body: unknown = await response.json().catch(() => null);
-    const detail = body && typeof body === 'object' && 'detail' in body ? body.detail : null;
-    throw new ApiError(response.status, typeof detail === 'string' ? detail : Array.isArray(detail) ? detail.map(item => typeof item?.msg === 'string' ? item.msg : JSON.stringify(item)).join('; ') : `Request failed (${response.status})`);
-  }
-  return response;
-}
-
-export async function fetchStats(signal?: AbortSignal): Promise<Stats> {
-  return (await checkedFetch('/api/v1/stats', { headers: getHeaders(), signal })).json();
-}
-
-export async function fetchMemories(
-  page: number = 1,
-  limit: number = 20,
-  category?: string,
-  sourceAgent?: string,
-  query?: string,
-  signal?: AbortSignal
-): Promise<{ memories: Memory[]; total: number; page: number; pages: number }> {
-  const params = new URLSearchParams({ page: String(page), limit: String(limit) });
-  if (category) params.append('category', category);
-  if (sourceAgent) params.append('source_agent', sourceAgent);
-  if (query) params.append('q', query);
-  return (await checkedFetch(`/api/v1/memories?${params.toString()}`, { headers: getHeaders(), signal })).json();
-}
-
-export async function addMemory(data: {
-  content: string;
-  category?: string;
-  source_agent?: string;
-  tags?: string[];
-  attachments?: MemoryAttachment[];
-  file_keys?: string[];
-  media_url?: string;
-  media_type?: string;
-}): Promise<{ success: boolean; memory?: Memory } | null> {
-    const res = await checkedFetch('/api/v1/add_memory', {
-      method: 'POST',
-      headers: getHeaders(),
-      body: JSON.stringify(data),
-    });
-    return await res.json();
-}
-
-export async function updateMemory(
-  id: string,
-  data: { content?: string; category?: string; source_agent?: string; tags?: string[]; attachments?: MemoryAttachment[]; expected_revision?: number }
-): Promise<{ success: boolean; memory?: Memory } | null> {
-    const res = await checkedFetch(`/api/v1/memories/${id}`, {
-      method: 'PUT',
-      headers: getHeaders(),
-      body: JSON.stringify(data),
-    });
-    return await res.json();
-}
-
-export async function deleteMemory(id: string): Promise<boolean> {
-  await checkedFetch(`/api/v1/memories/${id}`, { method: 'DELETE', headers: getHeaders() });
-  return true;
-}
-
-export async function exportMemories(format: 'json' | 'csv' = 'json'): Promise<void> {
-  const res = await checkedFetch(`/api/v1/memories/export?format=${format}`, { headers: getHeaders() });
-  const blob = await res.blob();
-  const url = window.URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = `gigamind_memories_export.${format}`;
-  document.body.appendChild(a);
-  try {
-    a.click();
-  } finally {
-    window.URL.revokeObjectURL(url);
-    a.remove();
+  constructor(public status: number, message: string) {
+    super(message)
   }
 }
 
-export async function hardResetMemories(password: string): Promise<{ success: boolean; count?: number; message?: string }> {
-  const res = await checkedFetch('/api/v1/memories/reset', {
-    method: 'POST',
-    headers: getHeaders(),
-    body: JSON.stringify({ password }),
-  });
-  return res.json();
+export type Section = 'memory' | 'chat' | 'media'
+
+export interface Hit {
+  section: Section
+  id: string
+  chat_id?: string
+  title: string
+  heading?: string
+  snippet: string
+  project?: string | null
+  date?: string | null
+  score: number
+  kind?: string
+  mime_type?: string
+  url?: string
 }
 
-const profileRuleSchema = z.object({
-  id: z.string().min(1), key: z.string(), value: z.string(), category: z.string(),
-  source_agent: z.string(), updated_at: z.string(),
-});
+export type MemoryKind = 'identity' | 'preference' | 'fact' | 'project' | 'decision'
 
-export async function fetchProfileRules(category?: string, sourceAgent?: string, signal?: AbortSignal): Promise<ProfileRule[]> {
-  const params = new URLSearchParams();
-  if (category) params.append('category', category);
-  if (sourceAgent) params.append('source_agent', sourceAgent);
-  const res = await checkedFetch(`/api/v1/get_profile?${params.toString()}`, { headers: getHeaders(), signal });
-  return z.object({ profile: z.array(profileRuleSchema) }).parse(await res.json()).profile;
+export interface Memory {
+  id: string
+  content: string
+  kind: MemoryKind
+  project: string | null
+  pinned: boolean
+  source: string
+  source_ref: string | null
+  created_at: string
+  updated_at: string
+  archived_at: string | null
 }
 
-export async function setProfileRule(data: {
-  key: string;
-  value: string;
-  category?: string;
-  source_agent?: string;
-}): Promise<{ success: boolean; rule?: ProfileRule } | null> {
-    const res = await checkedFetch('/api/v1/set_profile_rule', {
-      method: 'POST',
-      headers: getHeaders(),
-      body: JSON.stringify(data),
-    });
-    return await res.json();
+export type Importance = 'high' | 'medium' | 'low' | 'skip'
+
+export interface ChatSummary {
+  id: string
+  source: string
+  external_id: string | null
+  project: string | null
+  title: string
+  importance: Importance
+  date_start: string | null
+  date_end: string | null
+  tags: string[]
+  revision: number
+  updated_at: string
 }
 
-export async function deleteProfileRule(id: string): Promise<void> {
-  const res = await checkedFetch(`/api/v1/profile/${encodeURIComponent(id)}`, { method: 'DELETE', headers: getHeaders() });
-  z.object({ success: z.literal(true), id: z.string(), message: z.string() }).parse(await res.json());
+export interface ChatMedia {
+  id: string
+  mime_type: string
+  filename: string | null
+  caption: string | null
+  context: string | null
+  url?: string
 }
 
-const conversationSchema = z.object({
-  id: z.string().min(1), platform: z.string(), title: z.string(), summary: z.string(),
-  source_agent: z.string(), created_at: z.string(), is_vectorized: z.boolean().optional(),
-  index_status: z.enum(["not_indexed", "legacy", "queued", "running", "retrying", "completed", "failed", "cancelled"]).optional(),
-  index_job_id: z.string().nullable().optional(), index_error: z.string().nullable().optional(),
-  messages: z.array(z.object({
-    role: z.string().min(1), content: z.string(), id: z.string().optional(),
-    created_at: z.union([z.string(), z.number().finite()]).optional(),
-  }).passthrough()),
-});
-const conversationListSchema = z.object({
-  conversations: z.array(conversationSchema), total: z.number().int().nonnegative(), total_vectorized: z.number().int().nonnegative(),
-  page: z.number().int().positive(), pages: z.number().int().nonnegative(),
-});
-
-export async function fetchConversations(
-  page: number = 1, limit: number = 20, platform?: string, sourceAgent?: string, signal?: AbortSignal
-): Promise<z.infer<typeof conversationListSchema>> {
-  const params = new URLSearchParams({ page: String(page), limit: String(limit) });
-  if (platform) params.append('platform', platform);
-  if (sourceAgent) params.append('source_agent', sourceAgent);
-  const res = await checkedFetch(`/api/v1/conversations?${params.toString()}`, { headers: getHeaders(), signal });
-  return conversationListSchema.parse(await res.json());
+export interface Chat extends ChatSummary {
+  summary_md: string
+  summarizer: string | null
+  message_count: number | null
+  media: ChatMedia[]
 }
 
-const conversationMutationSchema = z.object({ success: z.literal(true), id: z.string(), message: z.string() });
-const queueConversationSchema = conversationMutationSchema.extend({ job_id: z.string().min(1), state: z.enum(["queued", "running", "retrying", "completed", "failed", "cancelled"]) });
-const backfillSchema = z.object({ success: z.literal(true), queued: z.number().int().nonnegative(), skipped: z.number().int().nonnegative(), next_cursor: z.string().nullable(), message: z.string() });
-const importSchema = z.object({ success: z.literal(true), ingested: z.number().int().nonnegative(), skipped: z.number().int().nonnegative(), pending_indexing: z.number().int().nonnegative(), total_processed: z.number().int().nonnegative(), message: z.string() });
-
-export async function fetchConversation(id: string, signal?: AbortSignal) {
-  const res = await checkedFetch(`/api/v1/conversations/${encodeURIComponent(id)}`, { headers: getHeaders(), signal });
-  return z.object({ conversation: conversationSchema }).parse(await res.json()).conversation;
+export interface VaultItem {
+  id: string
+  label: string
+  category: string
+  updated_at: string
 }
 
-export async function deleteConversation(id: string) {
-  const res = await checkedFetch(`/api/v1/conversations/${encodeURIComponent(id)}`, { method: 'DELETE', headers: getHeaders() });
-  return conversationMutationSchema.parse(await res.json());
+export interface VaultSecret {
+  value: string
+  username?: string | null
+  url?: string | null
+  notes?: string | null
 }
 
-export async function vectorizeConversation(id: string) {
-  const res = await checkedFetch(`/api/v1/conversations/${encodeURIComponent(id)}/vectorize`, { method: 'POST', headers: getHeaders() });
-  return queueConversationSchema.parse(await res.json());
+export interface VaultReadResult {
+  status: 'approved' | 'pending' | 'denied' | 'expired' | 'consumed'
+  approval_id?: string
+  value?: VaultSecret
 }
 
-export async function backfillConversationVectors(cursor: string | null = null) {
-  const res = await checkedFetch('/api/v1/conversations/backfill_vectors', { method: 'POST', headers: getHeaders(), body: JSON.stringify({ cursor, limit: 20 }) });
-  return backfillSchema.parse(await res.json());
+export interface Client {
+  id: string
+  name: string
+  can_write: boolean
+  revoked_at: string | null
+  last_used_at: string | null
+  created_at: string
+  has_token?: boolean
 }
 
-const conversationSearchResultSchema = conversationSchema.extend({
-  messages_count: z.number().int().nonnegative(), score: z.number().finite(),
-  lexical_score: z.number().finite(), vector_score: z.number().finite().optional(),
-  retrieval_method: z.enum(['lexical', 'vector', 'lexical+vector']),
-  evidence: z.array(z.object({ role: z.string(), index: z.number().int(), text: z.string() }).passthrough()),
-});
-const conversationSearchSchema = z.object({ results: z.array(conversationSearchResultSchema), count: z.number().int().nonnegative(), query: z.string(), platform: z.string().nullable() });
-export type ConversationSearchResult = z.infer<typeof conversationSearchResultSchema>;
-export async function searchConversations(query: string, platform?: string, sourceAgent?: string, limit: number = 10, signal?: AbortSignal): Promise<ConversationSearchResult[]> {
-  const res = await checkedFetch('/api/v1/conversations/search', {
-    method: 'POST', headers: getHeaders(), signal,
-    body: JSON.stringify({ query, platform, source_agent: sourceAgent, limit }),
-  });
-  return conversationSearchSchema.parse(await res.json()).results;
+export interface ActivityEntry {
+  id: number
+  client: string | null
+  action: string
+  detail: Record<string, unknown>
+  created_at: string
 }
 
-const legacySearchResultSchema = z
-  .object({
-    id: z.string().min(1),
-    source: z.string(),
-    content: z.string(),
-    score: z.number(),
-    category: z.string().optional(),
-    source_agent: z.string().optional(),
-    vector_score: z.number().optional(),
-    rerank_score: z.number().optional(),
-    parent_id: z.string().nullable().optional(),
-    tags: z.array(z.string()).optional(),
-    attachments: z
-      .array(
-        z.object({
-          key: z.string(),
-          filename: z.string(),
-          mime_type: z.string().optional(),
-          size_bytes: z.number().nonnegative().optional(),
-          url: z.string().optional(),
-          created_at: z.string().optional(),
-        }),
-      )
-      .optional(),
-    filename: z.string().optional(),
-    file_key: z.string().optional(),
-    file_id: z.string().optional(),
-    multimodal_type: z.string().optional(),
-    page_number: z.number().nullable().optional(),
-    chunk_index: z.number().int().nullable().optional(),
-    total_chunks: z.number().int().nullable().optional(),
-    chunk_info: z
-      .object({ index: z.number().int(), total: z.number().int() })
-      .optional(),
-    is_visual_anchor: z.boolean().optional(),
-    matching_pages: z.array(z.number()).optional(),
-    citation: z.string().optional(),
-    url: z.string().optional(),
-    retrieval_method: z.string().optional(),
-  })
-  .passthrough();
-export type LegacySearchResult = z.infer<typeof legacySearchResultSchema>;
-
-export async function searchMemory(
-  query?: string,
-  category?: string,
-  sourceAgent?: string,
-  limit: number = 5,
-  scope: string = "all",
-  imageBase64?: string,
-  signal?: AbortSignal,
-): Promise<LegacySearchResult[]> {
-  const res = await checkedFetch("/api/v1/search_memory", {
-    method: "POST",
-    headers: getHeaders(),
-    signal,
-    body: JSON.stringify({
-      query: query || null,
-      image_base64: imageBase64 || null,
-      category,
-      source_agent: sourceAgent,
-      limit,
-      scope,
-    }),
-  });
-  return z
-    .object({ results: z.array(legacySearchResultSchema) })
-    .parse(await res.json()).results;
+export interface Job {
+  id: string
+  kind: string
+  status: 'queued' | 'running' | 'done' | 'failed'
+  payload: Record<string, unknown>
+  result?: Record<string, unknown> | null
+  error?: string | null
+  created_at: string
+  updated_at: string
 }
 
-const fileSearchResultSchema = z.object({
-  id: z.string(), source: z.string(), content: z.string(), score: z.number(),
-  filename: z.string().optional(), file_key: z.string().optional(), file_id: z.string().optional(),
-  multimodal_type: z.string().optional(), page_number: z.number().nullable().optional(),
-  chunk_index: z.number().nullable().optional(), total_chunks: z.number().nullable().optional(),
-  vector_score: z.number().optional(), rerank_score: z.number().optional(),
-  matching_pages: z.array(z.number()).optional(), citation: z.string().optional(), url: z.string().optional(),
-}).passthrough();
-export type FileSearchResult = z.infer<typeof fileSearchResultSchema>;
-
-export async function searchFiles(query?: string, limit: number = 5, imageBase64?: string, signal?: AbortSignal): Promise<FileSearchResult[]> {
-  const res = await checkedFetch('/api/v1/search_files', {
-    method: 'POST', headers: getHeaders(), signal,
-    body: JSON.stringify({ query: query || null, image_base64: imageBase64 || null, limit }),
-  });
-  return z.object({ results: z.array(fileSearchResultSchema) }).parse(await res.json()).results;
+export interface Overview {
+  counts: { memories: number; chats: number; media: number; vault: number }
+  activity: ActivityEntry[]
+  jobs: Job[]
+  pending_vault_grants?: number
 }
 
-const recoveryReferenceSchema = z.object({ key: z.string().min(1).max(1024), job_id: z.string().min(1).max(255) });
-export type UploadRecoveryReference = z.infer<typeof recoveryReferenceSchema>;
-const recoveryResultSchema = recoveryReferenceSchema.extend({ state: z.string().min(1), verified: z.literal(true) });
-
-export async function recoverUpload(reference: UploadRecoveryReference) {
-  const checked = recoveryReferenceSchema.parse(reference);
-  const response = await checkedFetch('/api/v1/files/upload/recover', {
-    method: 'POST', headers: getHeaders(), body: JSON.stringify(checked),
-  });
-  const result = recoveryResultSchema.parse(await response.json());
-  if (result.key !== checked.key || result.job_id !== checked.job_id) throw new Error('Recovery response does not match the requested upload');
-  return result;
+export interface Page<T> {
+  items: T[]
+  total: number
 }
 
-export async function uploadFile(
-  file: File,
-  prefix: string = "files",
-): Promise<{ success: true; file: MemoryAttachment; error?: never } | { success: false; file?: never; error: string; recovery?: UploadRecoveryReference }> {
+let onUnauthorized: (() => void) | null = null
+export function setUnauthorizedHandler(fn: () => void) {
+  onUnauthorized = fn
+}
+
+async function request<T>(path: string, init: RequestInit = {}, signal?: AbortSignal): Promise<T> {
+  const headers = new Headers(init.headers)
+  if (init.body && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json')
+  let res: Response
   try {
-    const formData = new FormData();
-    formData.append("file", file);
-    const res = await fetch(
-      `/api/v1/files/upload?prefix=${encodeURIComponent(prefix)}`,
-      {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${getApiKey()}`,
-        },
-        body: formData,
-      },
-    );
-    if (!res.ok) {
-      const body: unknown = await res.json().catch(() => null);
-      const detail = z.object({ detail: z.json() }).safeParse(body);
-      const recoverable = z
-        .object({ message: z.string(), key: z.string().min(1).max(1024), job_id: z.string().min(1).max(255) })
-        .safeParse(detail.success ? detail.data.detail : null);
-      const error = recoverable.success
-        ? `${recoverable.data.message}. Recovery reference: ${recoverable.data.key}, job ${recoverable.data.job_id}`
-        : detail.success
-          ? typeof detail.data.detail === "string"
-            ? detail.data.detail
-            : JSON.stringify(detail.data.detail)
-          : `Upload failed (${res.status})`;
-      return { success: false, error, ...(recoverable.success ? { recovery: { key: recoverable.data.key, job_id: recoverable.data.job_id } } : {}) };
+    res = await fetch(path, { ...init, headers, signal, credentials: 'same-origin' })
+  } catch (err) {
+    if ((err as Error).name === 'AbortError') throw err
+    throw new ApiError(0, 'GigaMind is unreachable. Check that the service is running.')
+  }
+  if (res.status === 401) {
+    onUnauthorized?.()
+    throw new ApiError(401, 'Your session has ended. Sign in again.')
+  }
+  const text = await res.text()
+  let data: unknown = null
+  if (text) {
+    try {
+      data = JSON.parse(text)
+    } catch {
+      data = text
     }
-    const body: unknown = await res.json();
-    return z
-      .object({
-        success: z.literal(true),
-        file: z.object({
-          key: z.string().min(1),
-          filename: z.string().min(1),
-          mime_type: z.string().optional(),
-          size_bytes: z.number().int().nonnegative().optional(),
-          url: z.string().optional(),
-          created_at: z.string().optional(),
-        }),
-      })
-      .parse(body);
-  } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : "Network error";
-    return { success: false, error: message };
   }
+  if (!res.ok) {
+    const detail =
+      data && typeof data === 'object' && 'detail' in data
+        ? (data as { detail: unknown }).detail
+        : data
+    const message = typeof detail === 'string' && detail ? detail : `Request failed (${res.status})`
+    throw new ApiError(res.status, message)
+  }
+  return data as T
 }
 
-const fileSchema = z.object({
-  id: z.string().min(1), key: z.string().min(1), filename: z.string(),
-  mime_type: z.string().nullish().transform(v => v ?? undefined),
-  size_bytes: z.number().int().nonnegative().safe(), source_agent: z.string().nullish().transform(v => v ?? undefined),
-  extracted_text_length: z.number().int().nonnegative().safe(), total_chunks: z.number().int().nonnegative().safe(), indexing_status: z.string(),
-  url: z.string().nullish().transform(v => v ?? undefined), created_at: z.string(),
-  updated_at: z.string().nullish().transform(v => v ?? undefined),
-});
-const chunkSchema = z.object({
-  id: z.string().min(1), file_key: z.string().min(1), chunk_index: z.number().int().nonnegative(), total_chunks: z.number().int().nonnegative(),
-  page_number: z.number().nullish().transform(v => v ?? undefined),
-  is_visual_anchor: z.boolean().nullish().transform(v => v ?? undefined),
-  content: z.string(), created_at: z.string(),
-});
-const jobSchema = z.object({ key: z.string().min(1), job_id: z.string().min(1), state: z.string().min(1) });
+const json = (body: unknown) => JSON.stringify(body)
 
-export async function deleteStorageFile(key: string) {
-  const res = await checkedFetch('/api/v1/files/delete', {
-    method: 'POST', headers: getHeaders(), body: JSON.stringify({ key }),
-  });
-  return jobSchema.extend({ cleanup: z.enum(['pending', 'completed']) }).parse(await res.json());
+function qs(params: Record<string, string | number | boolean | undefined | null>) {
+  const out = new URLSearchParams()
+  for (const [k, v] of Object.entries(params)) {
+    if (v !== undefined && v !== null && v !== '') out.set(k, String(v))
+  }
+  const s = out.toString()
+  return s ? `?${s}` : ''
 }
 
-export async function fetchIndexedFiles(limit = 100, signal?: AbortSignal) {
-  const res = await checkedFetch(`/api/v1/files/indexed?limit=${limit}`, { headers: getHeaders(), signal });
-  return z.object({ files: z.array(fileSchema), count: z.number().int().nonnegative().safe() }).parse(await res.json());
-}
+export const api = {
+  session: () => request<{ ok: boolean }>('/api/session'),
+  login: (passphrase: string) => request<{ ok: boolean }>('/api/login', { method: 'POST', body: json({ passphrase }) }),
+  logout: () => request<{ ok: boolean }>('/api/logout', { method: 'POST' }),
 
-export async function reindexStorageFile(key: string) {
-  const res = await checkedFetch('/api/v1/files/reindex', {
-    method: 'POST', headers: getHeaders(), body: JSON.stringify({ key }),
-  });
-  return jobSchema.parse(await res.json());
-}
+  overview: (signal?: AbortSignal) => request<Overview>('/api/overview', {}, signal),
 
-export async function fetchFileChunks(key: string, signal?: AbortSignal) {
-  const res = await checkedFetch(`/api/v1/files/chunks?key=${encodeURIComponent(key)}`, { headers: getHeaders(), signal });
-  return z.object({ key: z.string().min(1), chunks: z.array(chunkSchema), count: z.number().int().nonnegative().safe() }).parse(await res.json());
-}
+  search: (q: string, opts: { sections?: string[]; project?: string } = {}, signal?: AbortSignal) =>
+    request<{ hits: Hit[] } | Hit[]>(
+      `/api/search${qs({ q, sections: opts.sections?.join(','), project: opts.project })}`,
+      {},
+      signal,
+    ).then((r) => (Array.isArray(r) ? r : r.hits)),
 
-export async function importConversationsFile(file: File, platform?: string) {
-  const formData = new FormData();
-  formData.append('file', file);
-  const url = platform ? `/api/v1/conversations/import_file?platform=${encodeURIComponent(platform)}` : '/api/v1/conversations/import_file';
-  const res = await checkedFetch(url, { method: 'POST', headers: { Authorization: `Bearer ${getApiKey()}` }, body: formData });
-  return importSchema.parse(await res.json());
+  memories: (
+    p: { kind?: string; project?: string; q?: string; limit?: number; offset?: number } = {},
+    signal?: AbortSignal,
+  ) => request<Page<Memory>>(`/api/memories${qs(p)}`, {}, signal),
+  addMemory: (m: { content: string; kind: MemoryKind; project?: string | null; pinned?: boolean }) =>
+    request<Memory>('/api/memories', { method: 'POST', body: json(m) }),
+  updateMemory: (id: string, patch: Partial<Pick<Memory, 'content' | 'kind' | 'project' | 'pinned'>>) =>
+    request<Memory>(`/api/memories/${encodeURIComponent(id)}`, { method: 'PATCH', body: json(patch) }),
+  archiveMemory: (id: string) => request<Memory>(`/api/memories/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+
+  chats: (
+    p: { project?: string; q?: string; importance?: string; limit?: number; offset?: number } = {},
+    signal?: AbortSignal,
+  ) => request<Page<ChatSummary>>(`/api/chats${qs(p)}`, {}, signal),
+  chat: (id: string, signal?: AbortSignal) => request<Chat>(`/api/chats/${encodeURIComponent(id)}`, {}, signal),
+  archiveChat: (id: string) => request<ChatSummary>(`/api/chats/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  saveThread: (thread_id: string) => request<Job>('/api/save-thread', { method: 'POST', body: json({ thread_id }) }),
+
+  media: (id: string) => request<ChatMedia>(`/api/media/${encodeURIComponent(id)}`),
+
+  vault: (signal?: AbortSignal) =>
+    request<VaultItem[] | { items: VaultItem[] }>('/api/vault', {}, signal).then((r) => (Array.isArray(r) ? r : r.items)),
+  vaultSet: (item: { label: string; value: string; category: string; username?: string; url?: string; notes?: string }) =>
+    request<VaultItem>('/api/vault', { method: 'POST', body: json(item) }),
+  vaultDelete: (label: string) => request<{ ok: boolean }>(`/api/vault/${encodeURIComponent(label)}`, { method: 'DELETE' }),
+  vaultReveal: (label: string, reason: string) =>
+    request<VaultReadResult>(`/api/vault/${encodeURIComponent(label)}/reveal`, { method: 'POST', body: json({ reason }) }),
+  vaultClaim: (approvalId: string) => request<VaultReadResult>(`/api/vault/grants/${encodeURIComponent(approvalId)}/claim`, { method: 'POST' }),
+
+  clients: (signal?: AbortSignal) =>
+    request<Client[] | { items: Client[] }>('/api/clients', {}, signal).then((r) => (Array.isArray(r) ? r : r.items)),
+  createClient: (name: string, can_write: boolean) =>
+    request<{ client: Client; token: string }>('/api/clients', { method: 'POST', body: json({ name, can_write }) }),
+  revokeClient: (id: string) => request<Client>(`/api/clients/${encodeURIComponent(id)}/revoke`, { method: 'POST' }),
 }

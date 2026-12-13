@@ -1,0 +1,12 @@
+# Cloudflare named tunnel memory.aryansingh.space -> 127.0.0.1:8797 (modelled on vm-mcp-tunnel.service).
+# Copy cloudflared-gigamind.yml.template to ~/.cloudflared/gigamind.yml first and fill in the tunnel id.
+[Unit]
+Description=Cloudflare named tunnel memory.aryansingh.space -> 127.0.0.1:8797
+
+[Service]
+ExecStart=/usr/local/bin/cloudflared --no-autoupdate tunnel --config %h/.cloudflared/gigamind.yml run
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target

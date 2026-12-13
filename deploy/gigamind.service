@@ -1,0 +1,26 @@
+# GigaMind v2: personal RAG memory (https://memory.aryansingh.space)
+# Install (as the service user, no root needed):
+#   mkdir -p ~/.config/systemd/user ~/.config/gigamind && chmod 700 ~/.config/gigamind
+#   cp deploy/gigamind.service ~/.config/systemd/user/
+#   cp deploy/env.example ~/.config/gigamind/env && chmod 600 ~/.config/gigamind/env   # then fill it in
+#   systemctl --user daemon-reload && systemctl --user enable --now gigamind
+# Runs on the host (not Docker) so it can reach the loopback phone-approval API and read T3's SQLite DB.
+[Unit]
+Description=GigaMind v2: personal RAG memory (memory.aryansingh.space -> 127.0.0.1:8797)
+Wants=network-online.target gigamind-tunnel.service
+After=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/GigaMind
+EnvironmentFile=%h/.config/gigamind/env
+Environment=PYTHONUNBUFFERED=1
+ExecStart=%h/GigaMind/.venv/bin/uvicorn gigamind.app:app --host 127.0.0.1 --port 8797
+# The vault master key (~/.config/gigamind/vault.key) is created on first use; keep new files private.
+UMask=0077
+NoNewPrivileges=yes
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=default.target

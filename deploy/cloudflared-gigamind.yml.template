@@ -1,0 +1,12 @@
+# Cloudflare named tunnel config for GigaMind, modelled on ~/.cloudflared/vm-mcp.yml.
+# One-time setup (do not commit real ids or the credentials file):
+#   cloudflared tunnel create gigamind                       # prints the tunnel id, writes <id>.json
+#   cloudflared tunnel route dns gigamind memory.aryansingh.space
+#   cp deploy/cloudflared-gigamind.yml.template ~/.cloudflared/gigamind.yml   # replace <TUNNEL_ID>
+# Keep the original Host header (the default): the MCP server rejects unknown Host values.
+tunnel: <TUNNEL_ID>
+credentials-file: /home/gujju-azure/.cloudflared/<TUNNEL_ID>.json
+ingress:
+  - hostname: memory.aryansingh.space
+    service: http://127.0.0.1:8797
+  - service: http_status:404

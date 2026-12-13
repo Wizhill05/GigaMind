@@ -1,6 +1,3 @@
-"""
-GigaMind: Personal Memory Engine for AI Models
-Single Source of Truth (SSOT) personal context database.
-"""
+"""GigaMind v2: personal RAG memory server (memories, chats, vault)."""
 
-__version__ = "1.0.0"
+__version__ = "2.0.0"
